@@ -2,7 +2,7 @@ import {normalizeFilters} from './filters.mjs';
 import {stockHistory} from './stock-history.mjs';
 import {afterOpenForecast,excludedAfterOpenForecast,forecastSessionForModel,sessionExpired,nextForecastSession,easternSessionClock} from './trading-calendar.mjs';
 
-export {exchangeLabel,tickerLabel} from './exchange.mjs';
+export {exchangeLabel,tickerLabel} from './exchange.mjs?v=etf-listings-1';
 
 export function parseRanges(values){
  const number=(key,fallback)=>values[key]==null||values[key]===''?fallback:Number(values[key]);

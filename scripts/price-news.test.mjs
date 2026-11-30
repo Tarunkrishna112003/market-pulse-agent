@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {calculate,dates,makeReport} from '../lib/screener.mjs';
-import {publicUniverse,publicStock} from '../lib/public-market.mjs';
+import {publicUniverse,publicStock,parseEtfDirectory} from '../lib/public-market.mjs';
 import {attachMarketNews,parseMarketNews} from '../lib/stock-news.mjs';
 import {csv,summaryRows} from '../lib/csv-report.mjs';
 
@@ -74,4 +74,13 @@ test('current-session price requests use the scan time and wait for the complete
   const {open,high,low,close}=late.days.at(-1);
   assert.deepEqual({open,high,low,close},{open:100,high:104,low:99,close:103});
  }finally{globalThis.fetch=original}
+});
+
+test('ETF listings use exchange flags and exclude test issues and out-of-scope venues',()=>{
+ const nasdaq='Symbol|Security Name|Test Issue|ETF\nQQQ|Invesco QQQ|N|Y\nTEST|Test ETF|Y|Y\nSPCX|Space Exploration Technologies|N|N';
+ const nyse='ACT Symbol|Security Name|Exchange|ETF|Test Issue\nVOO|Vanguard ETF|P|Y|N\nCBOE|Other venue ETF|Z|Y|N';
+ const funds=[...parseEtfDirectory(nasdaq,true),...parseEtfDirectory(nyse,false)];
+ assert.deepEqual(funds.map(s=>[s.symbol,s.exchangeShortName,s.instrumentType,s.marketCap]),[
+  ['QQQ','NASDAQ','ETF',null],['VOO','NYSE Arca','ETF',null]
+ ]);
 });
