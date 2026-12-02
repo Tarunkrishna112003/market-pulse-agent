@@ -1,4 +1,4 @@
-import {parseRanges,movementRows,predictionRows,predictionSessionLabel,searchStocks,indexSearchResult,historyView,testDayView,stockForecastResults,savedForecast,csvText,createStockPredictionLookup,exchangeLabel,tickerLabel} from './dashboard-data.mjs?v=etf-listings-1';
+import {parseRanges,movementRows,predictionRows,predictionSessionLabel,searchStocks,indexSearchResult,historyView,testDayView,stockForecastResults,savedForecast,csvText,createStockPredictionLookup,exchangeLabel,tickerLabel} from './dashboard-data.mjs?v=december-replay-2';
 import {sparkline,priceChart} from './dashboard-chart.mjs';
 
 const $=id=>document.getElementById(id);
@@ -48,7 +48,7 @@ function renderVolatility(){
  $('volatilityTopCsv').disabled=!rows.length;$('volatilityAllCsv').disabled=!rows.length;renderStats('volatility');
 }
 function renderPredictions(){
- try{state.predictions=predictionRows(state.data,state.forecasts,formValues($('predictionFilters')));$('predictionFilterNote').textContent='Saved forecasts remain visible after the session closes. Each forecast targets the displayed trading day’s full open-to-close change.';}
+ try{state.predictions=predictionRows(state.data,decemberReplay?.forecasts||state.forecasts,formValues($('predictionFilters')),new Date(),{replay:Boolean(decemberReplay)});$('predictionFilterNote').textContent='Saved forecasts remain visible after the session closes. Each forecast targets the displayed trading day’s full open-to-close change.';}
  catch(error){$('predictionFilterNote').textContent=error.message;return;}
  const rows=state.predictions,target=$('predictionRows');target.replaceChildren();
  for(const stock of rows.slice(0,state.predShown)){
@@ -61,7 +61,7 @@ function renderPredictions(){
   append(tr,append(cell(),companyCell(stock,'predictions')),cell(fmt.money(stock.price)),pred,accuracy,cell(stock.average.toFixed(2)+'%'),cell(fmt.cap(stock.marketCap)));target.append(tr);
  }
  if(!rows.length)emptyRow(target,6,'No saved forecasts match these ranges. Widen the filters or turn off “Saved forecasts only” to see stocks without a forecast.');
- const session=$('predictionSession');session.textContent=predictionSessionLabel(rows,state.metadata?.generatedAt);session.hidden=!session.textContent;
+ const session=$('predictionSession');session.textContent=decemberReplay?'Dec 2 replay · 5:00 AM Pacific data cutoff · Generated '+time(decemberReplay.generatedAt):predictionSessionLabel(rows,state.metadata?.generatedAt);session.hidden=!session.textContent;
  $('predictionCount').textContent=fmt.number(rows.length);
  $('predictionPageInfo').textContent=`Showing ${Math.min(state.predShown,rows.length)} of ${fmt.number(rows.length)} matching stocks`;$('predictionMore').hidden=state.predShown>=rows.length;$('predictionCsv').disabled=!rows.length;renderStats('predictions');
 }
@@ -90,6 +90,13 @@ function renderStockForecasts(stock,target){
  cards.append(accuracy);
  if(view.latestAttempt){const missing=el('div',null,'stock-forecast-card');append(missing,el('span','Latest forecast attempt · '+(view.latestAttempt.targetDate||'Session unavailable'),'summary-label'),el('strong','Unavailable'),el('p',view.latestAttempt.reason||'No usable forecast was generated for this stock.'));cards.append(missing)}
  if(view.current){const current=el('div',null,'stock-forecast-card');append(current,el('span',(view.currentClosed?'Today’s completed session · ':'Current session · ')+view.current.targetDate,'summary-label'),el('strong',fmt.pct(view.current.estimatedPercent),view.current.estimatedPercent>=0?'positive':'negative'),el('p','Generated '+time(view.current.generatedAt||state.metadata?.generatedAt)+(view.current.generatedAfterOpen?' · After-open update':'')));cards.append(current)}
+ const replay=decemberReplay?.forecasts.get(stock.symbol);
+ if(replay){
+  const card=el('div',null,'stock-forecast-card');
+  append(card,el('span','December 2 forecast replay','summary-label'),el('strong',fmt.pct(replay.estimatedPercent)),
+   el('p',replay.reason||'5:00 AM Pacific data cutoff · Generated '+time(replay.generatedAt)));
+  cards.prepend(card);
+ }
  box.append(cards);append(box,append(el('div',null,'surface-heading'),append(el('div'),el('h3','Previous predictions'),el('p','One saved forecast per session. Result uses the regular-session high for positive targets and the low for negative targets. Actual change uses the close.'))));
  const history=stockForecastResults(view.records,stock);
  const wrap=el('div',null,'table-wrap'),table=el('table'),head=el('thead'),hr=el('tr');
@@ -215,31 +222,21 @@ route();if(['127.0.0.1','localhost'].includes(location.hostname))$('localLabel')
 async function fetchJSON(file){const response=await fetch(file,{cache:'no-store'});if(!response.ok)throw Error(file+' is unavailable (HTTP '+response.status+')');return response.json();}
 let decemberReplay;
 const pacificDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-$('decemberReplay').hidden=pacificDate!=='2026-12-02';
-function renderDecemberReplay(){
- const query=$('decemberReplaySearch').value.trim().toUpperCase();
- const matches=decemberReplay.rows.filter(([symbol])=>symbol.includes(query));
- const target=$('decemberReplayRows');target.replaceChildren();
- for(const [symbol,percent,reason] of matches.slice(0,25)){
-  target.append(append(el('tr'),cell(symbol),cell(fmt.pct(percent)),cell(reason||'Estimated')));
- }
- $('decemberReplayStatus').textContent=`Generated ${time(decemberReplay.generatedAt)} · Showing ${Math.min(matches.length,25)} of ${fmt.number(matches.length)} symbols`;
+async function loadDecemberReplay(){
+ if(pacificDate!=='2026-12-02')return;
+ const {generatedAt,rows}=await fetchJSON('december-2-replay.json');
+ const forecasts=new Map(rows.map(([symbol,estimatedPercent,reason])=>[symbol,{
+  state:Number.isFinite(estimatedPercent)?'estimated':'no-signal',estimatedPercent,reason,
+  targetDate:'2026-12-02',generatedAt,generatedAfterOpen:true
+ }]));
+ decemberReplay={generatedAt,forecasts};
 }
-$('decemberReplay').addEventListener('toggle',async()=>{
- if(!$('decemberReplay').open||decemberReplay)return;
- $('decemberReplayStatus').textContent='Loading replay…';
- try{
-  decemberReplay=await fetchJSON('december-2-replay.json');
-  decemberReplay.rows.sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
-  renderDecemberReplay();
- }catch{$('decemberReplayStatus').textContent='Could not load the replay table. The CSV is also available.';}
-});
-$('decemberReplaySearch').addEventListener('input',()=>{if(decemberReplay)renderDecemberReplay()});
 try{
- const results=await Promise.allSettled(['data.json','predictions.json','predictions/365.json','testing-results.json','prediction-history.json'].map(fetchJSON));
+ const results=await Promise.allSettled(['data.json','predictions.json','predictions/365.json','testing-results.json','prediction-history.json'].map(fetchJSON).concat(loadDecemberReplay()));
  if(results[0].status!=='fulfilled')throw results[0].reason;state.data=results[0].value;
  if(!Array.isArray(state.data.stocks)||!state.data.report?.end)throw Error('The market snapshot is incomplete. Refresh the preview snapshots.');
  state.stockMap=new Map(state.data.stocks.map(s=>[s.symbol,s]));const warnings=[];
+ if(results[5].status==='rejected')warnings.push('December 2 replay could not be loaded.');
  if(results[1].status==='fulfilled')state.metadata=results[1].value;else warnings.push('Model metadata could not be loaded.');
  if(!state.metadata?.reportId){warnings.push('Saved forecasts are unavailable.');}
  else if(results[2].status==='fulfilled'&&results[2].value.reportId===state.metadata.reportId){state.forecasts=new Map(results[2].value.rows.map(f=>[f.symbol,f]));}

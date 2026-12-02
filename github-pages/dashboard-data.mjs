@@ -30,11 +30,11 @@ export function savedForecast(forecast){
  return Boolean(forecast?.state==='estimated'&&!excludedAfterOpenForecast(forecast)&&forecast.returnBasis==='open-to-close'&&forecast.forecastModel==='supervised'&&Number.isFinite(forecast.estimatedPercent)&&/^\d{4}-\d{2}-\d{2}$/.test(forecast.targetDate||''));
 }
 
-export function predictionRows(data,forecasts,options,now=new Date()){
+export function predictionRows(data,forecasts,options,now=new Date(),{replay=false}={}){
  const filters=parseRanges(options),min=options.minPrediction===''||options.minPrediction==null?null:Number(options.minPrediction),max=options.maxPrediction===''||options.maxPrediction==null?null:Number(options.maxPrediction);
  if(min!==null&&!Number.isFinite(min)||max!==null&&!Number.isFinite(max)||min!==null&&max!==null&&min>max)throw Error('Enter a valid minimum and maximum predicted change.');
  return movementRows(data,filters).flatMap(stock=>{
-  const saved=forecasts.get(stock.symbol),forecast=excludedAfterOpenForecast(saved)?undefined:saved,available=savedForecast(forecast),p=available?forecast.estimatedPercent:null;
+  const saved=forecasts.get(stock.symbol),forecast=!replay&&excludedAfterOpenForecast(saved)?undefined:saved,available=replay?Number.isFinite(forecast?.estimatedPercent):savedForecast(forecast),p=available?forecast.estimatedPercent:null;
   if(options.availableOnly&&!available)return [];
   if((min!==null||max!==null||options.direction&&options.direction!=='all')&&!available)return [];
   if(min!==null&&p<min||max!==null&&p>max||options.direction==='positive'&&p<=0||options.direction==='negative'&&p>=0)return [];
