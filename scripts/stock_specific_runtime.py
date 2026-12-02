@@ -92,7 +92,10 @@ def train_and_predict(data,config,artifact_directory):
 
 
 def run(dataset_path,sentiment_path,output_path,config):
-    data=json.loads(Path(dataset_path).read_text());news=json.loads(Path(sentiment_path).read_text())
+    with Path(dataset_path).open(encoding='utf-8') as source:
+        data=json.loads(source.readline())
+        data['companies']=[json.loads(line) for line in source]
+    news=json.loads(Path(sentiment_path).read_text())
     if data.get('extendedHoursEnabled'):
         config={**config,'version':config['version']+'-extended-5am-v1'}
     if news.get('reportId')!=data['reportId']:raise ValueError('Sentiment and training report differ')

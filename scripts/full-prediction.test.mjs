@@ -19,10 +19,10 @@ test('finalize archives non-top-25 full-table forecasts and recovery keeps origi
    'data.json':{report:{id:reportId,top25:[stocks[0]],errors:[]},stocks},
    'prediction-news.json':{reportId,companies:[],errors:[]},
    'prediction-trained.json':{modelVersion:MODEL_VERSION,supportedLookbacks:[365],trainedModels:[{trainingRows:1}],rows:[{symbol:'TOP',forecasts:[forecasts[0]]}]},
-   'prediction-training.json':{generatedAt,companies:[]},
    'predictions/365.json':{reportId,lookback:365,rows:forecasts},
    'mock.mjs':null};
   for(const [name,value] of Object.entries(files))if(value)await writeFile(join(directory,name),JSON.stringify(value));
+  await writeFile(join(directory,'prediction-training.ndjson'),JSON.stringify({generatedAt,reportId})+'\n');
   await writeFile(join(directory,'mock.mjs'),`globalThis.fetch=async()=>({ok:true,json:async()=>({records:[]})}); const RealDate=Date; globalThis.Date=class extends RealDate{constructor(...args){super(...(args.length?args:['2026-11-03T14:00:00Z']))}};`);
   const run=spawnSync(process.execPath,['--import',join(directory,'mock.mjs'),resolve('scripts/prediction-agent.mjs'),'--finalize',directory],{encoding:'utf8',timeout:10000,env:{...process.env,FORECAST_DATE:'2026-11-03'}});
   assert.equal(run.status,0,run.stderr);
@@ -48,7 +48,8 @@ test('prediction agent prepares every scanned stock and reuses archived OHLCV re
   await writeFile(join(directory,'mock.mjs'),`globalThis.fetch=async url=>({ok:true,json:async()=>String(url).includes('gdelt')?{timeline:[{series:'Average Tone',data:[]}]}:{chart:{result:[{timestamp:[Date.now()/1000-86400*3,Date.now()/1000-86400*2],indicators:{quote:[{close:[100,101],open:[99,100],low:[98,99],high:[102,103],volume:[1000,1000]}]}}]}}});`);
   const result=spawnSync(process.execPath,['--import',join(directory,'mock.mjs'),resolve('scripts/prediction-agent.mjs'),'--training-data',directory],{encoding:'utf8',timeout:15000});
   assert.equal(result.status,0,result.stderr);
-  const dataset=JSON.parse(await readFile(join(directory,'prediction-training.json'),'utf8'));
+  const [metadata,...companies]=(await readFile(join(directory,'prediction-training.ndjson'),'utf8')).trimEnd().split('\n').map(line=>JSON.parse(line));
+  const dataset={...metadata,companies};
   assert.deepEqual(dataset.companies.map(c=>c.symbol).sort(),['LARGE','SMALL','TRAIN']);
   assert.equal(dataset.companies.find(c=>c.symbol==='SMALL').inferenceOnly,true);
   assert.equal(dataset.companies.find(c=>c.symbol==='LARGE').inferenceOnly,true);

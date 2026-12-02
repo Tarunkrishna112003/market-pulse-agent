@@ -1,3 +1,6 @@
+import {createReadStream,createWriteStream} from 'node:fs';
+import {createInterface} from 'node:readline';
+import {pipeline} from 'node:stream/promises';
 import {appendFile,readFile,writeFile} from 'node:fs/promises';
 import {gatherPredictionNews} from '../lib/prediction-news.mjs';
 import {updateLedger,validationSummary,EXTENDED_MODEL_VERSION} from '../lib/prediction.mjs';
@@ -7,6 +10,14 @@ import {collectStockSpecificData} from '../lib/stock-specific-data.mjs';
 import {morningForecastDate} from '../lib/github-scan-trigger.mjs';
 import {publishedForecastRows} from '../lib/published-forecasts.mjs';
 const site=process.argv[3]||'public-site',mode=process.argv[2],now=new Date();
+const trainingPath=site+'/prediction-training.ndjson';
+async function writeTrainingData({companies,...metadata}){
+ function* records(){
+  yield JSON.stringify(metadata)+'\n';
+  for(const company of companies)yield JSON.stringify(company)+'\n';
+ }
+ await pipeline(records(),createWriteStream(trainingPath));
+}
 if(mode==='--forecast-window'){
  await appendFile(process.env.GITHUB_OUTPUT,'date='+(morningForecastDate(process.env.SCHEDULED_AT,now.getTime()))+'\n');
  process.exit(0);
@@ -18,7 +29,7 @@ if(mode==='--prepare'){
  const news=await gatherPredictionNews(stocks,{now});news.reportId=data.report.id;await writeFile(site+'/prediction-news.json',JSON.stringify(news));console.log(`Fetched company news for ${stocks.length} stocks; ${news.errors.length} source failures.`);
 }else if(mode==='--stock-training-data'){
  const dataset=await collectStockSpecificData(data,{now,forecastDate:process.env.FORECAST_DATE,extendedHours:true});
- await writeFile(site+'/prediction-training.json',JSON.stringify(dataset));
+ await writeTrainingData(dataset);
  console.log(`Stock-specific dataset: ${dataset.companies.length} companies; ${dataset.errors.length} source failures.`);
 }else if(mode==='--training-data'){
  const dataset=await gatherTrainingData(stocks,{now});dataset.reportId=data.report.id;dataset.availableLookback=data.report.filters.lookbackDays;dataset.universe=data.stocks.map(s=>({symbol:s.symbol,name:s.name}));
@@ -30,7 +41,7 @@ if(mode==='--prepare'){
  const ready=Boolean(quoteClock&&Date.parse(quoteAsOf)<=now.getTime()&&original.price>0&&last?.date===expectedLast&&quoteClock.date===(preopen?expectedLast:clock.date));
  company.forecastContext={state:ready?'ready':'stale',reason:'A current quote and complete recent training prices are required',targetDate,baseDate:last?.date,basePrice:original.price,quoteAsOf:quoteAsOf?.length>10?quoteAsOf:last?.date+'T20:00:00Z',inferenceDate,inferenceMinute:preopen?540:quoteClock?.minute};
  }
- await writeFile(site+'/prediction-training.json',JSON.stringify(dataset));console.log(`Training dataset: ${dataset.companies.length} companies; ${dataset.errors.length} source failures.`);
+ await writeTrainingData(dataset);console.log(`Training dataset: ${dataset.companies.length} companies; ${dataset.errors.length} source failures.`);
 }else if(mode==='--finalize'){
  if(!process.env.FORECAST_DATE||preopenTradingDate(now)!==process.env.FORECAST_DATE){
   console.log('The pre-open forecast window has closed.');
@@ -43,7 +54,15 @@ if(mode==='--prepare'){
  if(r.ok){const saved=await r.json();if(!Array.isArray(saved.records))throw Error('Invalid saved prediction history');previous=saved.records.filter(row=>!excludedAfterOpenForecast(row))}else if(r.status!==404)throw Error('Cannot restore prediction history (HTTP '+r.status+')');
  const trained=JSON.parse(await readFile(site+'/prediction-trained.json','utf8'));if(trained.modelVersion!==EXTENDED_MODEL_VERSION)throw Error('Trained model version differs from active selection');const trainedRows=new Map(trained.rows.map(r=>[r.symbol,r]));const rows=[...trained.rows,...stocks.filter(s=>!trainedRows.has(s.symbol)).map(s=>trainedRows.get(s.symbol)||{symbol:s.symbol,name:s.name,headlines:news.companies.find(c=>c.symbol===s.symbol)?.headlines||[],newsState:'unavailable',forecasts:[365].map(lookback=>({state:'no-signal',lookback,reason:'Historical training prices could not be retrieved'}))})];
  for(const row of rows)for(const f of row.forecasts||[])if(f.modelKey)f.modelQuality=trained.trainedModels.find(m=>m.adaptive);
- const training=JSON.parse(await readFile(site+'/prediction-training.json','utf8'));const evaluated=new Map(training.companies.map(c=>[c.symbol,{symbol:c.symbol,days:c.daily}]));
+ let training;
+ const evaluated=new Map();
+ const lines=createInterface({input:createReadStream(trainingPath),crlfDelay:Infinity});
+ for await(const line of lines){
+  const record=JSON.parse(line);
+  if(!training){training=record;continue}
+  evaluated.set(record.symbol,{symbol:record.symbol,days:record.daily});
+ }
+ if(training?.reportId!==data.report.id)throw Error('Training data belongs to a different report');
  const tables=await Promise.all((trained.supportedLookbacks||[]).map(async days=>JSON.parse(await readFile(site+'/predictions/'+days+'.json','utf8'))));
  for(const table of tables)if(table.rows.length!==data.stocks.length)throw Error('Incomplete full-universe forecast archive source');
  if(!process.env.FORECAST_DATE||preopenTradingDate()!==process.env.FORECAST_DATE||tables.some(table=>table.rows.some(row=>row.state==='estimated'&&(row.targetDate!==process.env.FORECAST_DATE||afterOpenForecast(row))))){
