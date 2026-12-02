@@ -48,7 +48,7 @@ function renderVolatility(){
  $('volatilityTopCsv').disabled=!rows.length;$('volatilityAllCsv').disabled=!rows.length;renderStats('volatility');
 }
 function renderPredictions(){
- try{state.predictions=predictionRows(state.data,decemberReplay?.forecasts||state.forecasts,formValues($('predictionFilters')),new Date(),{replay:Boolean(decemberReplay)});$('predictionFilterNote').textContent='Saved forecasts remain visible after the session closes. Each forecast targets the displayed trading day’s full open-to-close change.';}
+ try{state.predictions=predictionRows(state.data,showDecemberReplay&&decemberReplay?decemberReplay.forecasts:state.forecasts,formValues($('predictionFilters')),new Date(),{replay:Boolean(showDecemberReplay&&decemberReplay)});$('predictionFilterNote').textContent='Saved forecasts remain visible after the session closes. Each forecast targets the displayed trading day’s full open-to-close change.';}
  catch(error){$('predictionFilterNote').textContent=error.message;return;}
  const rows=state.predictions,target=$('predictionRows');target.replaceChildren();
  for(const stock of rows.slice(0,state.predShown)){
@@ -61,7 +61,7 @@ function renderPredictions(){
   append(tr,append(cell(),companyCell(stock,'predictions')),cell(fmt.money(stock.price)),pred,accuracy,cell(stock.average.toFixed(2)+'%'),cell(fmt.cap(stock.marketCap)));target.append(tr);
  }
  if(!rows.length)emptyRow(target,6,'No saved forecasts match these ranges. Widen the filters or turn off “Saved forecasts only” to see stocks without a forecast.');
- const session=$('predictionSession');session.textContent=decemberReplay?'Dec 2 replay · 5:00 AM Pacific data cutoff · Generated '+time(decemberReplay.generatedAt):predictionSessionLabel(rows,state.metadata?.generatedAt);session.hidden=!session.textContent;
+ const session=$('predictionSession');session.textContent=showDecemberReplay&&decemberReplay?'Dec 2 replay · 5:00 AM Pacific data cutoff · Generated '+time(decemberReplay.generatedAt):predictionSessionLabel(rows,state.metadata?.generatedAt);session.hidden=!session.textContent;
  $('predictionCount').textContent=fmt.number(rows.length);
  $('predictionPageInfo').textContent=`Showing ${Math.min(state.predShown,rows.length)} of ${fmt.number(rows.length)} matching stocks`;$('predictionMore').hidden=state.predShown>=rows.length;$('predictionCsv').disabled=!rows.length;renderStats('predictions');
 }
@@ -91,14 +91,19 @@ function renderStockForecasts(stock,target){
  if(view.latestAttempt){const missing=el('div',null,'stock-forecast-card');append(missing,el('span','Latest forecast attempt · '+(view.latestAttempt.targetDate||'Session unavailable'),'summary-label'),el('strong','Unavailable'),el('p',view.latestAttempt.reason||'No usable forecast was generated for this stock.'));cards.append(missing)}
  if(view.current){const current=el('div',null,'stock-forecast-card');append(current,el('span',(view.currentClosed?'Today’s completed session · ':'Current session · ')+view.current.targetDate,'summary-label'),el('strong',fmt.pct(view.current.estimatedPercent),view.current.estimatedPercent>=0?'positive':'negative'),el('p','Generated '+time(view.current.generatedAt||state.metadata?.generatedAt)+(view.current.generatedAfterOpen?' · After-open update':'')));cards.append(current)}
  const replay=decemberReplay?.forecasts.get(stock.symbol);
- if(replay){
+ if(showDecemberReplay&&replay){
   const card=el('div',null,'stock-forecast-card');
   append(card,el('span','December 2 forecast replay','summary-label'),el('strong',fmt.pct(replay.estimatedPercent)),
    el('p',replay.reason||'5:00 AM Pacific data cutoff · Generated '+time(replay.generatedAt)));
   cards.prepend(card);
  }
  box.append(cards);append(box,append(el('div',null,'surface-heading'),append(el('div'),el('h3','Previous predictions'),el('p','One saved forecast per session. Result uses the regular-session high for positive targets and the low for negative targets. Actual change uses the close.'))));
- const history=stockForecastResults(view.records,stock);
+ const records=[...view.records];
+ if(Number.isFinite(replay?.estimatedPercent)&&!records.some(row=>row.date===replay.targetDate)){
+  records.push({date:replay.targetDate,record:'December 2 replay',percent:replay.estimatedPercent});
+  records.sort((a,b)=>b.date.localeCompare(a.date));
+ }
+ const history=stockForecastResults(records,stock);
  const wrap=el('div',null,'table-wrap'),table=el('table'),head=el('thead'),hr=el('tr');
  for(const title of ['Trading day','Forecast record','Predicted change','Open','High','Low','Close','Actual change','Error · pts','Direction','Result'])hr.append(el('th',title));
  head.append(hr);table.append(head);const body=el('tbody');body.id='stockPredictionHistory';
@@ -222,8 +227,8 @@ route();if(['127.0.0.1','localhost'].includes(location.hostname))$('localLabel')
 async function fetchJSON(file){const response=await fetch(file,{cache:'no-store'});if(!response.ok)throw Error(file+' is unavailable (HTTP '+response.status+')');return response.json();}
 let decemberReplay;
 const pacificDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const showDecemberReplay=pacificDate==='2026-12-02';
 async function loadDecemberReplay(){
- if(pacificDate!=='2026-12-02')return;
  const {generatedAt,rows}=await fetchJSON('december-2-replay.json');
  const forecasts=new Map(rows.map(([symbol,estimatedPercent,reason])=>[symbol,{
   state:Number.isFinite(estimatedPercent)?'estimated':'no-signal',estimatedPercent,reason,
