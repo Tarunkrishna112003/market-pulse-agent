@@ -49,6 +49,21 @@ runs:
     - name: Produce predictions and evaluate saved forecasts
       shell: bash
       run: node scripts/prediction-agent.mjs --finalize
+    - name: Verify the morning forecast is ready to publish
+      shell: bash
+      run: |
+        node --input-type=module <<'JS'
+        import {readFile} from 'node:fs/promises';
+        const metadata = JSON.parse(await readFile('public-site/predictions.json', 'utf8'));
+        const table = JSON.parse(await readFile('public-site/predictions/365.json', 'utf8'));
+        const forecasts = table.rows.filter(row => row.state === 'estimated');
+        if (metadata.state !== 'trained' || metadata.reportId !== table.reportId ||
+            !forecasts.length || forecasts.some(row => row.targetDate !== process.env.FORECAST_DATE ||
+              row.generatedAfterOpen || !Number.isFinite(row.estimatedPercent))) {
+          throw Error('No valid forecasts ready for the scheduled morning session');
+        }
+        console.log(`Verified ${forecasts.length} forecasts for ${process.env.FORECAST_DATE}`);
+        JS
     - name: Keep published output limited to forecasts and validation
       shell: bash
       run: |

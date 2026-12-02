@@ -213,6 +213,28 @@ $('predictionCsv').addEventListener('click',()=>download(['Ticker','Company','Ex
 $('testingCsv').addEventListener('click',()=>download(['Date','Ticker','Company','Exchange','Record_type','Prediction_percent','Actual_percent','Absolute_error_points','Target_reached','Generated_at','Model_version'],state.testView.rows.map(r=>[$('testDay').value,r.stock.symbol,r.stock.name,exchangeLabel(r.stock),$('testVariant').value,r.prediction?.percent,r.actual?.percent,r.error,r.targetReached,r.prediction?.generatedAt,r.prediction?.modelVersion]),'testing-'+$('testDay').value+'-'+$('testVariant').value+'.csv'));
 route();if(['127.0.0.1','localhost'].includes(location.hostname))$('localLabel').hidden=false;
 async function fetchJSON(file){const response=await fetch(file,{cache:'no-store'});if(!response.ok)throw Error(file+' is unavailable (HTTP '+response.status+')');return response.json();}
+let decemberReplay;
+const pacificDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+$('decemberReplay').hidden=pacificDate!=='2026-12-02';
+function renderDecemberReplay(){
+ const query=$('decemberReplaySearch').value.trim().toUpperCase();
+ const matches=decemberReplay.rows.filter(([symbol])=>symbol.includes(query));
+ const target=$('decemberReplayRows');target.replaceChildren();
+ for(const [symbol,percent,reason] of matches.slice(0,25)){
+  target.append(append(el('tr'),cell(symbol),cell(fmt.pct(percent)),cell(reason||'Estimated')));
+ }
+ $('decemberReplayStatus').textContent=`Generated ${time(decemberReplay.generatedAt)} · Showing ${Math.min(matches.length,25)} of ${fmt.number(matches.length)} symbols`;
+}
+$('decemberReplay').addEventListener('toggle',async()=>{
+ if(!$('decemberReplay').open||decemberReplay)return;
+ $('decemberReplayStatus').textContent='Loading replay…';
+ try{
+  decemberReplay=await fetchJSON('december-2-replay.json');
+  decemberReplay.rows.sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+  renderDecemberReplay();
+ }catch{$('decemberReplayStatus').textContent='Could not load the replay table. The CSV is also available.';}
+});
+$('decemberReplaySearch').addEventListener('input',()=>{if(decemberReplay)renderDecemberReplay()});
 try{
  const results=await Promise.allSettled(['data.json','predictions.json','predictions/365.json','testing-results.json','prediction-history.json'].map(fetchJSON));
  if(results[0].status!=='fulfilled')throw results[0].reason;state.data=results[0].value;
