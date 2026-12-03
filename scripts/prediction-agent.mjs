@@ -5,7 +5,7 @@ import {appendFile,readFile,writeFile} from 'node:fs/promises';
 import {gatherPredictionNews} from '../lib/prediction-news.mjs';
 import {updateLedger,validationSummary,EXTENDED_MODEL_VERSION} from '../lib/prediction.mjs';
 import {trainingPrices,gatherTrainingData} from '../lib/supervised-data.mjs';
-import {afterOpenForecast,excludedAfterOpenForecast,preopenTradingDate,easternSessionClock,nextForecastSession,tradingDay,previousTradingDay} from '../lib/trading-calendar.mjs';
+import {afterOpenForecast,excludedAfterOpenForecast,preopenTradingDate,easternSessionClock,nextForecastSession,tradingDay,previousTradingDay,scheduledCloseMinute} from '../lib/trading-calendar.mjs';
 import {collectStockSpecificData} from '../lib/stock-specific-data.mjs';
 import {morningForecastDate} from '../lib/github-scan-trigger.mjs';
 import {publishedForecastRows} from '../lib/published-forecasts.mjs';
@@ -26,7 +26,17 @@ const data=JSON.parse(await readFile(site+'/data.json','utf8'));
 const bySymbol=new Map(data.stocks.map(s=>[s.symbol,s]));
 const stocks=(data.report.top25||data.report.stocks||[]).slice(0,25).map(s=>bySymbol.get(s.symbol)).filter(Boolean);
 if(mode==='--prepare'){
- const news=await gatherPredictionNews(stocks,{now});news.reportId=data.report.id;await writeFile(site+'/prediction-news.json',JSON.stringify(news));console.log(`Fetched company news for ${stocks.length} stocks; ${news.errors.length} source failures.`);
+ const forecastDate=process.env.FORECAST_DATE;
+ let newsCutoff=now,windowStart;
+ if(forecastDate){
+  const prior=previousTradingDay(forecastDate),anchor=new Date(prior+'T20:00:00Z');
+  windowStart=new Date(anchor.getTime()+(scheduledCloseMinute(prior)-easternSessionClock(anchor).minute)*60000);
+  const morning=new Date(forecastDate+'T12:00:00Z');
+  newsCutoff=new Date(morning.getTime()+(480-easternSessionClock(morning).minute)*60000);
+ }
+ const news=await gatherPredictionNews(stocks,{now:newsCutoff,windowStart});
+ news.windowStart=windowStart?.toISOString();
+ news.reportId=data.report.id;await writeFile(site+'/prediction-news.json',JSON.stringify(news));console.log(`Fetched company news for ${stocks.length} stocks; ${news.errors.length} source failures.`);
 }else if(mode==='--stock-training-data'){
  const dataset=await collectStockSpecificData(data,{now,forecastDate:process.env.FORECAST_DATE,extendedHours:true});
  await writeTrainingData(dataset);

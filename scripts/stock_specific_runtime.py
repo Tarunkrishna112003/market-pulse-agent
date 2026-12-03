@@ -5,6 +5,8 @@ annual forecast endpoint; trainingHistoryDays records the actual five-year cap.
 The old classifier, calibration, and empirical median are never fallback paths.
 """
 import json
+from math import isfinite
+from statistics import mean
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 import sys
@@ -91,6 +93,36 @@ def train_and_predict(data,config,artifact_directory):
     return forecasts,metrics
 
 
+def apply_headline_adjustment(forecast, headlines, window_start):
+    if forecast['state'] != 'estimated' or not window_start:
+        return
+    start = datetime.fromisoformat(window_start.replace('Z', '+00:00'))
+    cutoff = cutoff_at(forecast['targetDate'])
+    scores = []
+    for headline in headlines:
+        try:
+            published = datetime.fromisoformat(headline['publishedAt'].replace('Z', '+00:00'))
+            if not start <= published <= cutoff:
+                continue
+            sentiment = headline['sentiment']
+            positive, negative = sentiment['positive'], sentiment['negative']
+            if not (0 <= positive <= 1 and 0 <= negative <= 1):
+                continue
+            scores.append(positive - negative)
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not scores:
+        return
+    adjustment = 0.20 * mean(scores)
+    adjusted = forecast['priceOnlyPercent'] + adjustment
+    if not isfinite(adjusted) or adjusted <= -100:
+        return
+    forecast.update(estimatedPercent=adjusted, newsContributionPoints=adjustment,
+                    newsCount=len(scores), newsLabel='Headline sentiment adjustment through 5 AM Pacific',
+                    direction='positive' if adjusted > 0 else 'negative' if adjusted < 0 else 'neutral')
+    forecast['estimates']['openToClose']['estimatedPercent'] = adjusted
+
+
 def run(dataset_path,sentiment_path,output_path,config):
     with Path(dataset_path).open(encoding='utf-8') as source:
         data=json.loads(source.readline())
@@ -102,6 +134,9 @@ def run(dataset_path,sentiment_path,output_path,config):
     forecasts,metrics=train_and_predict(data,config,Path('prediction-models'))
     output=Path(output_path);tables=output.parent/'predictions';tables.mkdir(parents=True,exist_ok=True)
     by_symbol={c['symbol']:c for c in data['companies']};news_by_symbol={n['symbol']:n for n in news.get('companies',[])}
+    if data.get('extendedHoursEnabled') and news.get('modelState') == 'available':
+        for symbol, forecast in forecasts.items():
+            apply_headline_adjustment(forecast, news_by_symbol.get(symbol, {}).get('headlines', []), news.get('windowStart'))
     rows=[]
     for company in data['companies']:
         if company.get('inferenceOnly'):continue
@@ -116,6 +151,7 @@ def run(dataset_path,sentiment_path,output_path,config):
     result={'modelVersion':config['version'],'returnBasis':'open-to-close','supportedLookbacks':[365],'rows':rows,'trainedModels':[{'lookback':0,'adaptive':True,**metrics}],
             'trainingErrors':data.get('errors',[]),'dataCaveats':['Experimental model selected by user despite failing the historical joint improvement gate.',
             ('Completed prior daily sessions plus prior postmarket and target premarket buckets ending by 5 AM Pacific; missing extended-hours observations are flagged and forecasts use available inputs. Target regular-session opens are excluded.' if data.get('extendedHoursEnabled') else 'Only complete prior sessions are inputs; current-session quotes and target opens are not features.'),
+            'Scored headlines through 5 AM Pacific can adjust the price-only forecast by up to 0.20 percentage points.',
             'Individual training history varies by ticker and IPO date. Invalid or insufficient history produces no signal.',
             'The 365 endpoint is retained for dashboard compatibility; trainingHistoryDays records the actual training cap.']}
     output.write_text(json.dumps(result,allow_nan=False));print(f"Wrote {len(compact)} forecasts using {config['version']}",flush=True)
