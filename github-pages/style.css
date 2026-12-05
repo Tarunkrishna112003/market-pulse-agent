@@ -24,8 +24,5 @@ body:not(.dashboard) main{max-width:1300px;margin:auto;padding:35px 24px}body:no
 .order-dialog::backdrop{background:#16282088}
 .order-fields{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 24px}
 .order-dialog .field-note{padding:0 24px}
-.order-import{flex-wrap:wrap}
-.order-import label{flex:1 1 250px}
-.order-import textarea{display:block;width:100%;margin-top:8px;padding:10px;font:inherit}
 .order-day{display:flex;justify-content:space-between;gap:12px;padding:16px 24px;background:#f5f8f6}
 .order-day h3{margin:0;font-size:inherit}

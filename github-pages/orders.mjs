@@ -11,16 +11,6 @@ function number(value){
  const raw=String(value??'').trim().replace(/[$,%]/g,'');
  return raw?Number(raw):NaN;
 }
-function importDate(value){
- const match=value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
- return match?`${match[3]}-${match[1].padStart(2,'0')}-${match[2].padStart(2,'0')}`:value;
-}
-function importTime(value){
- const match=value.match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
- if(!match)return '';
- const hour=Number(match[1]),period=match[3]?.toUpperCase();
- return String(period?hour%12+(period==='PM'?12:0):hour).padStart(2,'0')+':'+match[2];
-}
 const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
 const validTime=value=>/^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 const validPositive=value=>Number.isFinite(value)&&value>0;
@@ -36,24 +26,7 @@ function validate(order){
  return order;
 }
 
-export function parseOrderRows(input){
- const [header,...lines]=input.trim().split(/\r?\n/);
- if(!/^Stock #\tDate\t% Change\tTransaction Type\t/i.test(header))throw Error('Paste tab-separated spreadsheet rows including the original header.');
- return lines.flatMap((line,index)=>{
-  if(!line.trim())return [];
-  const [ticker,date,target,side,buyDate,buyTime,entryPrice,units,exitPrice='',exitDate='',exitTime='',status='']=line.split('\t').map(s=>s.trim());
-  try{
-   if(!['Buy','Short Sell'].includes(side))throw Error('Unknown transaction type.');
-   const order={symbol:ticker.toUpperCase(),side:side==='Buy'?'buy':'short',entryDate:importDate(buyDate||date),entryTime:importTime(buyTime),entryPrice:number(entryPrice),units:number(units),target:number(target)};
-   if(exitPrice&&(exitDate||exitTime||status))Object.assign(order,{exitPrice:number(exitPrice),exitDate:importDate(exitDate),exitTime:importTime(exitTime)});
-   else if(exitPrice)order.draftExitPrice=number(exitPrice);
-   return [validate(order)];
-  }catch(error){throw Error(`Row ${index+2}: ${error.message}`);}
- });
-}
-
 export function parseOrderFile(input){
- if(!input.trimStart().startsWith('{'))return parseOrderRows(input);
  const data=JSON.parse(input);
  if(data.version!==1||!Array.isArray(data.orders))throw Error('Choose a valid orders-data.json file.');
  return data.orders.map(order=>{
@@ -63,7 +36,7 @@ export function parseOrderFile(input){
  });
 }
 
-function init(){
+async function init(){
  const get=id=>document.getElementById(id);
  const dialog=get('orderDialog'),form=get('orderForm'),status=get('orderStatus');
  let orders=[],closingId;
@@ -160,29 +133,17 @@ function init(){
    dialog.close();
   }catch(error){get('orderError').textContent=error.message;}
  });
- get('orderFile').addEventListener('change',async event=>{
-  const file=event.currentTarget.files[0];
-  if(!file)return;
-  try{get('orderImport').elements.namedItem('rows').value=await file.text();}
-  catch{status.textContent='Could not read that file.';}
- });
- get('orderImport').addEventListener('submit',event=>{
-  event.preventDefault();
-  try{
-   const rows=parseOrderFile(new FormData(event.currentTarget).get('rows'));
-   if(!rows.length)throw Error('No orders found.');
-   const fingerprint=o=>JSON.stringify([o.symbol,o.side,o.entryDate,o.entryTime,o.entryPrice,o.units,o.target,o.exitPrice,o.exitDate,o.exitTime]);
-   const seen=new Set(orders.map(fingerprint)),ids=new Set(orders.map(o=>o.id)),added=[];
-   for(const order of rows){
-    const key=fingerprint(order);if(seen.has(key)||ids.has(order.id))continue;
-    const id=order.id||crypto.randomUUID();
-    seen.add(key);ids.add(id);added.push({...order,id});
-   }
-   if(added.length)save([...orders,...added]);
-   status.textContent=`Imported ${added.length} orders. Skipped ${rows.length-added.length} duplicate rows.`;
-   event.currentTarget.reset();
-  }catch(error){status.textContent=error.message;}
- });
  render();
+ try{
+  const response=await fetch('orders-data.json',{signal:AbortSignal.timeout(10000)});
+  if(!response.ok)throw Error();
+  const initial=parseOrderFile(await response.text());
+  const entryKey=o=>JSON.stringify([o.symbol,o.side,o.entryDate,o.entryTime,o.entryPrice,o.units,o.target]);
+  const ids=new Set(orders.map(o=>o.id)),entries=new Set(orders.map(entryKey));
+  const additions=initial.filter(o=>!ids.has(o.id)&&!entries.has(entryKey(o)));
+  if(additions.length)save([...orders,...additions]);
+ }catch{
+  status.textContent='Preloaded orders could not be saved. Refresh to retry.';
+ }
 }
 if(typeof document!=='undefined')init();
