@@ -174,7 +174,7 @@ export function stockPredictionView(symbol,forecasts,testing,ledger,now=new Date
  const scored=eligible.filter(row=>row.directionCorrect!==null&&sessionExpired(row.date,now));
  const correct=scored.filter(row=>row.directionCorrect).length;
  const accuracy={correct,compared:scored.length,percent:scored.length?100*correct/scored.length:null};
- return {targetDate,next,current,currentClosed:current?sessionExpired(current.targetDate,now):false,latestAttempt:forecast&&!savedForecast(forecast)?forecast:null,records:history,accuracy};
+ return {targetDate,next,current,currentClosed:current?sessionExpired(current.targetDate,now):false,latestAttempt:forecast&&!savedForecast(forecast)?forecast:null,records:history,resultRecords:eligible,accuracy};
 }
 
 export function createStockPredictionLookup(forecasts,testing,ledger){
@@ -207,4 +207,12 @@ export function stockForecastResults(records,stock,now=new Date()){
    error:actual===null?null:Math.abs(row.percent-actual),
    directionCorrect:actual===null?null:Math.sign(row.percent)===Math.sign(actual)};
  });
+}
+
+export function stockResultAccuracy(records,stock,now=new Date()){
+ const results=stockForecastResults(records,stock,now);
+ const reached=results.filter(row=>row.targetReached===true).length;
+ const missed=results.filter(row=>row.targetReached===false).length;
+ const scored=reached+missed;
+ return {reached,scored,percent:scored?100*reached/scored:null};
 }

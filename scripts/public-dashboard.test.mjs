@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const dir=await mkdtemp(join(tmpdir(),'market-dashboard-data-'));
 for(const [source,name] of [['github-pages/dashboard-data.mjs','dashboard-data.mjs'],['github-pages/exchange.mjs','exchange.mjs'],['lib/filters.mjs','filters.mjs'],['lib/stock-history.mjs','stock-history.mjs'],['lib/trading-calendar.mjs','trading-calendar.mjs']])await copyFile(source,join(dir,name));
-const {parseRanges,movementRows,predictionRows,predictionSessionLabel,stockForecastResults,searchStocks,indexSearchResult,historyView,testDayView,csvText,stockPredictionView,createStockPredictionLookup,exchangeLabel,tickerLabel}=await import(pathToFileURL(join(dir,'dashboard-data.mjs')).href);
+const {parseRanges,movementRows,predictionRows,predictionSessionLabel,stockForecastResults,stockResultAccuracy,searchStocks,indexSearchResult,historyView,testDayView,csvText,stockPredictionView,createStockPredictionLookup,exchangeLabel,tickerLabel}=await import(pathToFileURL(join(dir,'dashboard-data.mjs')).href);
 after(()=>rm(dir,{recursive:true,force:true}));
 const report={id:'fixture',end:'2026-10-30',filters:{lookbackDays:365}};
 const stocks=[{symbol:'APP',name:'AppLovin Corporation',marketCap:30e9,price:110,change:2,history:[['2026-10-29',105,-4,103,108,104,1200],['2026-10-30',110,2,105,112,106,1500]]},
@@ -190,7 +190,7 @@ test('direction accuracy covers the full pre-open archive and excludes missing f
 
 test('directional accuracy is immediately beside the prediction column',async()=>{
  const html=await readFile('github-pages/index.html','utf8');
- assert.match(html,/<th>Predicted open → close<\/th><th>Directional accuracy<\/th>/);
+ assert.match(html,/<th>Predicted Change<\/th><th>Result Accuracy<\/th>/);
 });
 
 test('cohort result checks the session high or low against the forecast threshold',()=>{
@@ -232,4 +232,12 @@ test('stock prediction history shows O/H/L/C and scores the full regular-session
  assert.equal(results[0].actual,-1);
  assert.ok(Math.abs(results[1].actual-1)<1e-9);
  assert.equal(results[3].prices,undefined);
+});
+
+test('result accuracy counts touched targets and excludes unscored sessions',()=>{
+ const prices={open:100,high:102,low:98,close:99};
+ const records=[{date:'2026-11-23',percent:2,prices},{date:'2026-11-24',percent:-3,prices},
+  {date:'2026-11-25',percent:1},{date:'2026-11-27',percent:1,prices}];
+ const now=new Date('2026-11-27T16:00:00Z');
+ assert.deepEqual(stockResultAccuracy(records,{},now),{reached:1,scored:2,percent:50});
 });

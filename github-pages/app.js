@@ -1,4 +1,4 @@
-import {parseRanges,movementRows,predictionRows,predictionSessionLabel,searchStocks,indexSearchResult,historyView,testDayView,stockForecastResults,savedForecast,csvText,createStockPredictionLookup,exchangeLabel,tickerLabel} from './dashboard-data.mjs?v=december-replay-2';
+import {parseRanges,movementRows,predictionRows,predictionSessionLabel,searchStocks,indexSearchResult,historyView,testDayView,stockForecastResults,stockResultAccuracy,savedForecast,csvText,createStockPredictionLookup,exchangeLabel,tickerLabel} from './dashboard-data.mjs?v=result-accuracy-1';
 import {sparkline,priceChart} from './dashboard-chart.mjs';
 
 const $=id=>document.getElementById(id);
@@ -55,8 +55,8 @@ function renderPredictions(){
   const tr=el('tr'),f=stock.forecast,pred=cell();
   if(stock.available)pred.append(el('span',fmt.pct(f.estimatedPercent),'prediction-number '+(f.estimatedPercent>=0?'positive':'negative')));
   else{pred.append(el('span',f?.state==='estimated'?'Forecast expired':'Unavailable','unavailable-label'));pred.title=f?.reason||'No usable forecast for the current or next session.';}
-  const {percent,correct,compared}=state.getStockPrediction(stock.symbol).accuracy,accuracy=cell();
-  if(compared)append(accuracy,el('strong',percent.toFixed(1)+'%'),el('small',`${fmt.number(correct)} of ${fmt.number(compared)} correct`));
+  const {percent,reached,scored}=stockResultAccuracy(state.getStockPrediction(stock.symbol).resultRecords,stock),accuracy=cell();
+  if(scored)append(accuracy,el('strong',percent.toFixed(1)+'%'),el('small',`${fmt.number(reached)} of ${fmt.number(scored)} reached`));
   else{accuracy.textContent='—';accuracy.title='No scored pre-open forecasts';}
   append(tr,append(cell(),companyCell(stock,'predictions')),cell(fmt.money(stock.price)),pred,accuracy,cell(stock.average.toFixed(2)+'%'),cell(fmt.cap(stock.marketCap)));target.append(tr);
  }
