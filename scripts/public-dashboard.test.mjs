@@ -83,7 +83,7 @@ test('CSV preserves numeric returns and escapes spreadsheet formulas in external
 test('dashboard exposes four separate accessible sections and a complete explore/history route',async()=>{
  const html=await readFile('github-pages/index.html','utf8');
  for(const section of ['volatility','predictions','explore','testing'])assert.match(html,new RegExp('id="panel-'+section+'"'));
- assert.match(html,/id="volatilityFilters"/);assert.match(html,/id="predictionFilters"/);assert.match(html,/id="stockSearch" type="search"/);assert.match(html,/id="testVariant"/);
+ assert.match(html,/id="volatilityFilters"/);assert.match(html,/id="predictionFilters"/);assert.match(html,/id="stockSearch" type="search"/);assert.match(html,/id="newOrder"/);
  assert.match(html,/href="#testing"/);assert.match(html,/Skip to content/);
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);
 });

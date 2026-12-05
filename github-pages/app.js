@@ -1,10 +1,11 @@
-import {parseRanges,movementRows,predictionRows,predictionSessionLabel,searchStocks,indexSearchResult,historyView,testDayView,stockForecastResults,stockResultAccuracy,savedForecast,csvText,createStockPredictionLookup,exchangeLabel,tickerLabel} from './dashboard-data.mjs?v=result-accuracy-1';
+import './orders.mjs?v=1';
+import {parseRanges,movementRows,predictionRows,predictionSessionLabel,searchStocks,indexSearchResult,historyView,stockForecastResults,stockResultAccuracy,savedForecast,csvText,createStockPredictionLookup,exchangeLabel,tickerLabel} from './dashboard-data.mjs?v=result-accuracy-1';
 import {sparkline,priceChart} from './dashboard-chart.mjs';
 
 const $=id=>document.getElementById(id);
-const state={data:null,metadata:null,forecasts:new Map(),testing:null,ledger:null,getStockPrediction:null,volatility:[],predictions:[],explore:[],volShown:25,predShown:25,exploreShown:25,mode:'all',historyShown:60,watchlist:new Set(),testView:null,detailTabs:new Map()};
+const state={data:null,metadata:null,forecasts:new Map(),testing:null,ledger:null,getStockPrediction:null,volatility:[],predictions:[],explore:[],volShown:25,predShown:25,exploreShown:25,mode:'all',historyShown:60,watchlist:new Set(),detailTabs:new Map()};
 try{state.watchlist=new Set(JSON.parse(localStorage.getItem('market-pulse-watchlist')||'[]'))}catch{}
-const labels={volatility:['Volatility report','Find the movement that fits your range.'],predictions:['Stock predictions','A separate view of the model’s forecasts, on your terms.'],explore:['Explore stocks','A familiar name. A new discovery. A year of perspective.'],testing:['Testing results','The predictions we saved, measured against what happened.']};
+const labels={volatility:['Volatility report','Find the movement that fits your range.'],predictions:['Stock predictions','A separate view of the model’s forecasts, on your terms.'],explore:['Explore stocks','A familiar name. A new discovery. A year of perspective.'],testing:['Testing results','Record your buys, short sells, and exits.']};
 const fmt={money:n=>Number.isFinite(n)?n.toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}):'—',pct:n=>Number.isFinite(n)?`${n>=0?'+':''}${n.toFixed(2)}%`:'—',cap:n=>Number.isFinite(n)?n>=1e12?'$'+(n/1e12).toFixed(2)+'T':'$'+(n/1e9).toFixed(2)+'B':'—',number:n=>Number.isFinite(n)?n.toLocaleString('en-US'):'—'};
 function time(value){const d=new Date(value);return Number.isFinite(d.getTime())?d.toLocaleString('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' Pacific':'Time unavailable'}
 function el(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;}
@@ -29,7 +30,6 @@ function route(){
  if(r.section==='volatility')renderVolatility();
  if(r.section==='predictions')renderPredictions();
  if(r.section==='explore'){if(r.symbol)renderDetail(r.symbol,r.days,r.from);else renderExplore();}
- if(r.section==='testing')renderTesting();
  document.body.dataset.section=r.section;
 }
 function summaryCard(label,value,foot,icon){const box=el('div',null,'summary-card');append(box,el('span',label,'summary-label'),el('div',value,'summary-value'),el('div',foot,'summary-foot'));if(icon)box.append(el('span',icon,'summary-icon'));return box;}
@@ -139,7 +139,7 @@ function renderExplore(){
 }
 function renderDetail(symbol,requestedDays,source=readRoute()?.from||'explore'){
  $('exploreOverview').hidden=true;const target=$('exploreDetail');target.hidden=false;target.replaceChildren();const back=el('a','← Back to '+labels[source][0].toLowerCase(),'detail-back');back.href='#'+source;target.append(back);
- const stock=state.stockMap.get(symbol.toUpperCase());if(!stock){const box=el('div',null,'surface surface-heading');append(box,el('p','This stock has no usable history in the latest scan. Its saved testing records remain available in Testing results.'));target.append(box);return;}
+ const stock=state.stockMap.get(symbol.toUpperCase());if(!stock){const box=el('div',null,'surface surface-heading');append(box,el('p','This stock has no usable history in the latest scan.'));target.append(box);return;}
  const maximum=state.data.report.filters.lookbackDays;const days=Number.isInteger(requestedDays)&&requestedDays>=1?Math.min(requestedDays,maximum,365):Math.min(365,maximum);
  let view;try{view=historyView(stock,state.data.report,days)}catch(error){target.append(el('p',error.message));return;}
  document.title=tickerLabel(stock)+' · Explore · Market Pulse';$('breadcrumb').textContent='Explore / '+tickerLabel(stock);$('pageTitle').textContent='A closer look.';$('pageDescription').textContent=stock.name;
@@ -165,39 +165,6 @@ function renderDetail(symbol,requestedDays,source=readRoute()?.from||'explore'){
  const foot=el('div',null,'table-footer');foot.append(el('span',`Showing ${Math.min(state.historyShown,view.days.length)} of ${view.days.length} sessions`));if(state.historyShown<view.days.length)foot.append(button('Show all sessions ↓','text-button',()=>{state.historyShown=view.days.length;renderDetail(stock.symbol,days)}));tableBox.append(foot);dailyPanel.append(tableBox);
  dailyPanel.append(el('p',`Closing-price history is shown above. Daily change is close-to-close, not the model’s open-to-close target. ${view.missingRanges?'Some daily ranges were not supplied. ':''}${maximum<365?'A full year is unavailable in this snapshot. ':''}Young listings may have less than one year of history.`,'field-note'));
 }
-let testCalendarMonth='';
-function renderTestCalendar(){
- const dates=[...state.testing.dates].sort(),selected=$('testDay').value;
- if(!testCalendarMonth)testCalendarMonth=selected.slice(0,7);
- const [year,month]=testCalendarMonth.split('-').map(Number),first=new Date(Date.UTC(year,month-1,1)),count=new Date(Date.UTC(year,month,0)).getUTCDate();
- $('testCalendarLabel').textContent=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'}).format(new Date(selected+'T12:00:00Z'))+' ▾';
- $('testMonthLabel').textContent=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'long',year:'numeric'}).format(first);
- $('testMonthPrevious').disabled=testCalendarMonth<=dates[0].slice(0,7);$('testMonthNext').disabled=testCalendarMonth>=dates.at(-1).slice(0,7);
- const grid=$('testCalendarDays');grid.replaceChildren();
- for(let i=0;i<first.getUTCDay();i++)grid.append(el('span'));
- for(let day=1;day<=count;day++){
-  const date=testCalendarMonth+'-'+String(day).padStart(2,'0'),available=dates.includes(date),n=button(String(day),'',()=>{$('testDay').value=date;$('testCalendar').open=false;renderTestCalendar();renderTesting();$('testCalendarLabel').focus()});
-  n.disabled=!available;n.setAttribute('aria-label',date+(available?'':' — no saved test'));n.setAttribute('aria-pressed',String(date===selected));grid.append(n);
- }
-}
-function moveTestMonth(offset){const [year,month]=testCalendarMonth.split('-').map(Number);testCalendarMonth=new Date(Date.UTC(year,month-1+offset,1)).toISOString().slice(0,7);renderTestCalendar();}
-$('testMonthPrevious').addEventListener('click',()=>moveTestMonth(-1));$('testMonthNext').addEventListener('click',()=>moveTestMonth(1));
-document.addEventListener('click',event=>{if(!$('testCalendar').contains(event.target))$('testCalendar').open=false});
-$('testCalendar').addEventListener('keydown',event=>{if(event.key==='Escape'){$('testCalendar').open=false;$('testCalendarLabel').focus()}});
-function renderTesting(){
- if(!state.testing){$('testingStatus').textContent='Saved testing data could not be loaded. Reload the preview after refreshing its published snapshots.';return;}
- const day=$('testDay').value,variant=$('testVariant').value,view=testDayView(state.testing,day,variant,state.stockMap);state.testView=view;
- $('testingCohort').textContent=`All ${state.testing.stocks.length} original stocks · ${state.testing.dates[0]} to ${state.testing.dates.at(-1)} · cohort from ${state.testing.cohortSession}`;
- $('testingExplanation').textContent=variant==='late'?'After-open updates predict the full day’s open-to-close move, not the remaining intraday move. They are excluded from the morning-test results.':'Morning forecasts are frozen before 6:00 AM Pacific. Later updates cannot replace them. A missed cutoff means no eligible morning forecast was recorded.';
- const stats=$('testingStats');stats.replaceChildren();for(const [label,value] of [['Cohort stocks',String(view.total)],['Compared with actual',`${view.compared}/${view.total}`],['Targets reached',view.targetsChecked?`${view.targetsReached}/${view.targetsChecked}`:'—'],['Average error',view.mae==null?'—':view.mae.toFixed(2)+' pts']])append(stats,append(el('div',null,'testing-stat'),el('span',label),el('strong',value)));
- const target=$('testRows');target.replaceChildren();
- for(const row of view.rows){const tr=el('tr'),pred=cell();pred.append(el('span',fmt.pct(row.prediction?.percent),row.prediction?.percent>=0?'positive':'negative'));if(row.prediction)pred.append(el('small',time(row.prediction.generatedAt||row.prediction.observedAt)),el('small',row.prediction.modelVersion||'Original model'));
-  let status,cls='pending';if(row.targetReached!==null){status=row.targetReached?'Reached':'Not reached';cls=row.targetReached?'':'wrong'}else if(row.compared)status=row.prediction.percent===0?'No directional target':'Price range unavailable';else if(variant==='late')status=row.prediction?'Awaiting actual move':'No after-open update';else if(row.entry?.status==='missed-cutoff')status='Missed 6 AM cutoff';else if(row.prediction)status=row.entry?.status==='awaiting-price'?'Awaiting closing data':'Awaiting market close';else status=row.entry?.status==='pending'?'Awaiting morning forecast':'No saved record';
-  append(tr,append(cell(),companyCell(row.stock,'testing')),pred,cell(fmt.pct(row.actual?.percent),row.actual?.percent>=0?'positive':'negative'),cell(row.error==null?'—':row.error.toFixed(2)),append(cell(),el('span',status,'result-pill '+cls)));target.append(tr);
- }
- $('testingStatus').textContent=`${day} · ${variant==='late'?'Separate after-open comparison':'Frozen morning comparison'} · ${view.predicted} saved forecasts${state.testing.priceErrors?.length?' · Some closing-price downloads failed; missing results remain pending.':''}`;
- $('testingFooter').textContent=`All ${view.total} stocks are shown. Volatility and prediction filters do not affect this cohort.`;$('testingCsv').disabled=false;
-}
 function renderNews(){const target=$('newsCards');target.replaceChildren();const news=state.data.report.marketNews;const items=(news?.items||[]).filter(h=>{try{return new URL(h.url).protocol==='https:'}catch{return false}}).slice(0,3);
  for(const item of items){const box=el('article',null,'news-item'),link=el('a',item.title);link.href=item.url;link.target='_blank';link.rel='noreferrer';append(box,el('span',item.category||'Market news','news-topic'),link,el('small',(item.source||'Yahoo Finance')+' · '+time(item.publishedAt)));target.append(box);}
  if(!items.length)target.append(el('p',news?.state==='unavailable'?'Market headlines are temporarily unavailable.':'No headlines were included in this snapshot.','field-note'));
@@ -216,13 +183,11 @@ for(const [id,render,shown] of [['volatilityFilters',renderVolatility,'volShown'
 $('volatilityMore').addEventListener('click',()=>{state.volShown+=25;renderVolatility()});$('predictionMore').addEventListener('click',()=>{state.predShown+=25;renderPredictions()});$('exploreMore').addEventListener('click',()=>{state.exploreShown+=25;renderExplore()});
 let searchTimer;$('stockSearch').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{state.exploreShown=25;if(state.data)renderExplore()},120)});
 for(const n of document.querySelectorAll('[data-mode]'))n.addEventListener('click',()=>{state.mode=n.dataset.mode;state.exploreShown=25;renderExplore()});
-$('testDay').addEventListener('change',renderTesting);$('testVariant').addEventListener('change',renderTesting);
 $('menuButton').addEventListener('click',()=>{const open=!document.body.classList.contains('menu-open');document.body.classList.toggle('menu-open',open);$('menuButton').setAttribute('aria-expanded',String(open));$('navBackdrop').hidden=!open});$('navBackdrop').addEventListener('click',closeMenu);
 window.addEventListener('hashchange',()=>{try{route()}catch(error){notice(error.message,true)}});document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMenu();if(event.key==='/'&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName)){event.preventDefault();location.hash='explore';setTimeout(()=>$('stockSearch').focus(),0)}});
 function volatilityExport(rows,name){download(['Ticker','Company','Exchange','Latest_price_USD','Daily_change_percent','Average_daily_move_percent','Market_cap_USD','30_day_low','30_day_high','Movement_lookback_calendar_days'],rows.map(s=>[s.symbol,s.name,exchangeLabel(s),s.price,s.change,s.average,s.marketCap,s.low30,s.high30,state.volFilters.lookbackDays]),name)}
 $('volatilityTopCsv').addEventListener('click',()=>volatilityExport(state.volatility.slice(0,25),'volatility-top-25.csv'));$('volatilityAllCsv').addEventListener('click',()=>volatilityExport(state.volatility,'volatility-all-matches.csv'));
 $('predictionCsv').addEventListener('click',()=>download(['Ticker','Company','Exchange','Predicted_open_to_close_percent','Target_session','Generated_at','After_open','Latest_price_USD','Market_cap_USD','Forecast_state'],state.predictions.map(s=>[s.symbol,s.name,exchangeLabel(s),s.available?s.forecast.estimatedPercent:null,s.forecast?.targetDate,s.forecast?.generatedAt||state.metadata?.generatedAt,s.forecast?.generatedAfterOpen||false,s.price,s.marketCap,s.available?'estimated':s.forecast?.state||'unavailable']),'stock-predictions.csv'));
-$('testingCsv').addEventListener('click',()=>download(['Date','Ticker','Company','Exchange','Record_type','Prediction_percent','Actual_percent','Absolute_error_points','Target_reached','Generated_at','Model_version'],state.testView.rows.map(r=>[$('testDay').value,r.stock.symbol,r.stock.name,exchangeLabel(r.stock),$('testVariant').value,r.prediction?.percent,r.actual?.percent,r.error,r.targetReached,r.prediction?.generatedAt,r.prediction?.modelVersion]),'testing-'+$('testDay').value+'-'+$('testVariant').value+'.csv'));
 route();if(['127.0.0.1','localhost'].includes(location.hostname))$('localLabel').hidden=false;
 async function fetchJSON(file){const response=await fetch(file,{cache:'no-store'});if(!response.ok)throw Error(file+' is unavailable (HTTP '+response.status+')');return response.json();}
 let decemberReplay;
@@ -246,7 +211,7 @@ try{
  if(!state.metadata?.reportId){warnings.push('Saved forecasts are unavailable.');}
  else if(results[2].status==='fulfilled'&&results[2].value.reportId===state.metadata.reportId){state.forecasts=new Map(results[2].value.rows.map(f=>[f.symbol,f]));}
  else{for(const row of state.metadata.rows||[]){const forecast=row.forecasts?.find(f=>f.lookback===365);if(forecast)state.forecasts.set(row.symbol,forecast)}warnings.push('The full-universe forecast table is unavailable; only saved detailed rows can be shown.');}
- if(results[3].status==='fulfilled'){state.testing={...results[3].value,stocks:results[3].value.stocks.map(stock=>({...stock,exchange:state.stockMap.get(stock.symbol)?.exchange||stock.exchange}))};const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());$('testDay').value=state.testing.dates.filter(d=>d<=today).at(-1)||state.testing.dates[0];renderTestCalendar();}else warnings.push('Testing results could not be loaded.');
+ if(results[3].status==='fulfilled')state.testing=results[3].value;else warnings.push('Historical testing records could not be loaded.');
  if(results[4].status==='fulfilled'&&Array.isArray(results[4].value.records))state.ledger=results[4].value;else warnings.push('Saved prediction history could not be loaded.');
  state.getStockPrediction=createStockPredictionLookup(state.forecasts,state.testing,state.ledger);
  const report=state.data.report;for(const id of ['volatilityFilters','predictionFilters']){$(id).elements.namedItem('days').max=report.filters.lookbackDays;$(id).elements.namedItem('days').value=Math.min(30,report.filters.lookbackDays);}
