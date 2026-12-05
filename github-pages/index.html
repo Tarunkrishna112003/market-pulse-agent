@@ -61,7 +61,7 @@
 <section id="panel-testing" class="dashboard-panel" aria-labelledby="ordersTitle" hidden>
 <div class="surface">
   <div class="surface-heading"><div><h2 id="ordersTitle">Open orders</h2><p>Times use Pacific time. Orders are saved in this browser.</p></div>
-    <button type="button" id="newOrder" class="primary-button">+ New Order</button>
+    <div class="button-group"><button type="button" id="exportOrders" class="secondary-button">Export orders</button><button type="button" id="newOrder" class="primary-button">+ New Order</button></div>
   </div>
   <div id="openOrders"></div>
 </div>
@@ -70,9 +70,9 @@
   <div id="closedOrders"></div>
 </div>
 <details class="surface">
-  <summary class="surface-heading">Import spreadsheet orders</summary>
+  <summary class="surface-heading">Import orders</summary>
   <form id="orderImport" class="surface-heading order-import">
-    <label>Choose a TSV file<input type="file" id="orderFile" accept=".tsv,.txt,text/tab-separated-values"></label>
+    <label>Choose a JSON or TSV file<input type="file" id="orderFile" accept=".json,.tsv,.txt,application/json,text/tab-separated-values"></label>
     <label>Or paste rows with the spreadsheet header<textarea name="rows" rows="5" required></textarea></label>
     <button class="secondary-button">Import orders</button>
   </form>
@@ -90,4 +90,4 @@
 
 <section id="newsSection" class="surface news-surface" aria-labelledby="newsTitle"><div class="surface-heading"><div><h2 id="newsTitle">Market headlines</h2><p>Investments, funding and deals from the latest scan.</p></div><span class="subtle-tag">Yahoo Finance</span></div><div id="newsCards" class="news-grid"></div></section>
 <footer class="dashboard-footer"><span>Market Pulse · NASDAQ &amp; NYSE</span><span id="footerAsOf">Snapshot data. Model estimates are not guaranteed outcomes.</span></footer>
-</main></div><script type="module" src="app.js?v=orders-1"></script></body></html>
+</main></div><script type="module" src="app.js?v=orders-2"></script></body></html>

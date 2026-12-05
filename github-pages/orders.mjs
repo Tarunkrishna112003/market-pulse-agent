@@ -52,6 +52,17 @@ export function parseOrderRows(input){
  });
 }
 
+export function parseOrderFile(input){
+ if(!input.trimStart().startsWith('{'))return parseOrderRows(input);
+ const data=JSON.parse(input);
+ if(data.version!==1||!Array.isArray(data.orders))throw Error('Choose a valid orders-data.json file.');
+ return data.orders.map(order=>{
+  if(!['buy','short'].includes(order?.side))throw Error('Invalid transaction type in orders file.');
+  const {id,symbol,side,entryDate,entryTime,entryPrice,units,target,exitPrice,exitDate,exitTime,draftExitPrice}=order;
+  return validate({id:typeof id==='string'&&id?id:undefined,symbol,side,entryDate,entryTime,entryPrice,units,target,exitPrice,exitDate,exitTime,draftExitPrice});
+ });
+}
+
 function init(){
  const get=id=>document.getElementById(id);
  const dialog=get('orderDialog'),form=get('orderForm'),status=get('orderStatus');
@@ -124,6 +135,12 @@ function init(){
   }
   dialog.showModal();
  }
+ get('exportOrders').addEventListener('click',()=>{
+  const file=new Blob([JSON.stringify({version:1,orders},null,2)+'\n'],{type:'application/json'});
+  const url=URL.createObjectURL(file),link=make('a');
+  link.href=url;link.download='orders-data.json';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+ });
  get('newOrder').addEventListener('click',()=>openDialog());
  get('cancelOrder').addEventListener('click',()=>dialog.close());
  form.addEventListener('submit',event=>{
@@ -152,13 +169,14 @@ function init(){
  get('orderImport').addEventListener('submit',event=>{
   event.preventDefault();
   try{
-   const rows=parseOrderRows(new FormData(event.currentTarget).get('rows'));
+   const rows=parseOrderFile(new FormData(event.currentTarget).get('rows'));
    if(!rows.length)throw Error('No orders found.');
    const fingerprint=o=>JSON.stringify([o.symbol,o.side,o.entryDate,o.entryTime,o.entryPrice,o.units,o.target,o.exitPrice,o.exitDate,o.exitTime]);
-   const seen=new Set(orders.map(fingerprint)),added=[];
+   const seen=new Set(orders.map(fingerprint)),ids=new Set(orders.map(o=>o.id)),added=[];
    for(const order of rows){
-    const key=fingerprint(order);if(seen.has(key))continue;
-    seen.add(key);added.push({...order,id:crypto.randomUUID()});
+    const key=fingerprint(order);if(seen.has(key)||ids.has(order.id))continue;
+    const id=order.id||crypto.randomUUID();
+    seen.add(key);ids.add(id);added.push({...order,id});
    }
    if(added.length)save([...orders,...added]);
    status.textContent=`Imported ${added.length} orders. Skipped ${rows.length-added.length} duplicate rows.`;
