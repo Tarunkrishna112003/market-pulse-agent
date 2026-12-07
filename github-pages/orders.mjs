@@ -36,6 +36,21 @@ export function parseOrderFile(input){
  });
 }
 
+function correctDecember7EntryTimes(orders){
+ const entries=new Map([
+  ['ACN',['buy','06:00',258.94,40]],
+  ['NBIS',['short','09:09',94.10,20]],
+  ['CIEN',['short','06:00',265.54,30]],
+ ]);
+ return orders.map(order=>{
+  const entry=entries.get(order.symbol);
+  if(!entry||order.entryDate!=='2026-12-07'||order.exitPrice!==undefined)return order;
+  const [side,time,price,units]=entry;
+  return order.side===side&&order.entryTime===time&&order.entryPrice===price&&order.units===units
+   ?{...order,entryTime:'06:30'}:order;
+ });
+}
+
 async function init(){
  const get=id=>document.getElementById(id);
  const dialog=get('orderDialog'),form=get('orderForm'),status=get('orderStatus');
@@ -134,6 +149,12 @@ async function init(){
   }catch(error){get('orderError').textContent=error.message;}
  });
  render();
+ try{
+  const corrected=correctDecember7EntryTimes(orders);
+  if(corrected.some((order,index)=>order!==orders[index]))save(corrected);
+ }catch{
+  status.textContent='The entry time corrections could not be saved.';
+ }
  try{
   const response=await fetch('orders-data.json',{signal:AbortSignal.timeout(10000)});
   if(!response.ok)throw Error();
