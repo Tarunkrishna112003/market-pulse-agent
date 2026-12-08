@@ -1,4 +1,4 @@
-import './orders.mjs?v=5';
+import './orders.mjs?v=6';
 import {parseRanges,movementRows,predictionRows,predictionSessionLabel,searchStocks,indexSearchResult,historyView,stockForecastResults,stockResultAccuracy,savedForecast,csvText,createStockPredictionLookup,exchangeLabel,tickerLabel} from './dashboard-data.mjs?v=result-accuracy-1';
 import {sparkline,priceChart} from './dashboard-chart.mjs';
 

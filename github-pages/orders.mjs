@@ -54,11 +54,15 @@ function correctDecember7EntryTimes(orders){
 
 function correctDecember7ExitPrices(orders){
  const exits=new Map([
-  ['ACN',['buy',258.94,40,'06:36',261.58]],
   ['NBIS',['short',94.10,20,'06:40',95.04]],
   ['CIEN',['short',265.54,30,'07:03',268.19]],
  ]);
  return orders.map(order=>{
+  if(order.symbol==='ACN'&&order.side==='buy'&&order.entryDate==='2026-12-07'&&
+     order.exitDate===order.entryDate&&order.entryTime==='06:30'&&order.exitTime==='06:36'&&
+     order.entryPrice===258.94&&order.units===40&&order.target===-1&&order.exitPrice===256.3506){
+   return {...order,target:1,exitPrice:261.58};
+  }
   const exit=exits.get(order.symbol);
   if(!exit||order.entryDate!=='2026-12-07'||order.exitDate!==order.entryDate||order.entryTime!=='06:30'||order.target!==1)return order;
   const [side,entryPrice,units,time,originalPrice]=exit;
