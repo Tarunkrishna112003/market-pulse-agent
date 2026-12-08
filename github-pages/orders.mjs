@@ -1,5 +1,6 @@
 const storageKey='market-pulse-orders-v1';
 const money=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+const executionPrice=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:4});
 const fields={
  open:[['symbol','Ticker','text'],['side','Transaction type','select'],['entryPrice','Entry price','number'],['units','Number of units','number'],['target','Target change (%)','number'],['entryDate','Entry date','date'],['entryTime','Entry time','time']],
  close:[['exitPrice','Exit price','number'],['exitDate','Exit date','date'],['exitTime','Exit time','time']]
@@ -51,6 +52,21 @@ function correctDecember7EntryTimes(orders){
  });
 }
 
+function correctDecember7ExitPrices(orders){
+ const exits=new Map([
+  ['ACN',['buy',258.94,40,'06:36',261.58]],
+  ['NBIS',['short',94.10,20,'06:40',95.04]],
+  ['CIEN',['short',265.54,30,'07:03',268.19]],
+ ]);
+ return orders.map(order=>{
+  const exit=exits.get(order.symbol);
+  if(!exit||order.entryDate!=='2026-12-07'||order.exitDate!==order.entryDate||order.entryTime!=='06:30'||order.target!==1)return order;
+  const [side,entryPrice,units,time,originalPrice]=exit;
+  if(order.side!==side||order.entryPrice!==entryPrice||order.units!==units||order.exitTime!==time||order.exitPrice!==originalPrice)return order;
+  return {...order,target:-1,exitPrice:Number((entryPrice*.99).toFixed(4))};
+ });
+}
+
 async function init(){
  const get=id=>document.getElementById(id);
  const dialog=get('orderDialog'),form=get('orderForm'),status=get('orderStatus');
@@ -72,7 +88,7 @@ async function init(){
   for(const order of rows){
    const tr=body.insertRow();
    const values=[order.symbol,order.side==='short'?'Short Sell':'Buy',formatDateTime(order.entryDate,order.entryTime),money.format(order.entryPrice),String(order.units),order.target+'%',money.format(cost(order))];
-   if(closed)values.push(formatDateTime(order.exitDate,order.exitTime),money.format(order.exitPrice),money.format(profit(order)));
+   if(closed)values.push(formatDateTime(order.exitDate,order.exitTime),executionPrice.format(order.exitPrice),money.format(profit(order)));
    for(const value of values)tr.insertCell().textContent=value;
    if(closed)tr.cells[9].className=profit(order)>0?'positive':profit(order)<0?'negative':'';
    else{
@@ -150,10 +166,10 @@ async function init(){
  });
  render();
  try{
-  const corrected=correctDecember7EntryTimes(orders);
+  const corrected=correctDecember7ExitPrices(correctDecember7EntryTimes(orders));
   if(corrected.some((order,index)=>order!==orders[index]))save(corrected);
  }catch{
-  status.textContent='The entry time corrections could not be saved.';
+  status.textContent='The order corrections could not be saved.';
  }
  try{
   const response=await fetch('orders-data.json',{signal:AbortSignal.timeout(10000)});
