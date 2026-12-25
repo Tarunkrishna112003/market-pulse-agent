@@ -9,7 +9,7 @@ import {createGzip} from 'node:zlib';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),snapshots=resolve(root,'work/dashboard-preview/site');
 const base='https://tarunkrishna112003.github.io/market-pulse-agent/';
-const files=['data.json','predictions.json','predictions/365.json','testing-results.json','prediction-history.json'];
+const files=['summary.json','testing-results.json'];
 const downloads=await Promise.allSettled(files.map(async file=>{
  const target=resolve(snapshots,file);await mkdir(dirname(target),{recursive:true});
  if(!process.argv.includes('--refresh')){try{await access(target);return}catch{}}
@@ -25,6 +25,12 @@ const server=http.createServer(async(req,res)=>{
  try{
   const name=decodeURIComponent(new URL(req.url,'http://localhost').pathname).replace(/^\//,'')||'index.html';
   if(name.split('/').some(p=>p==='..'||p.startsWith('.'))){res.writeHead(403);res.end();return}
+  if(/^mobile\/[a-f0-9-]+\/(?:trends|(?:days-)?\d+)\.gz$/.test(name)){
+   const response=await fetch(base+name);
+   res.writeHead(response.status,{'Content-Type':'application/octet-stream'});
+   await pipeline(Readable.fromWeb(response.body),res);
+   return;
+  }
   const folder=files.includes(name)?snapshots:libFiles.has(name)?resolve(root,'lib'):resolve(root,'github-pages');
   const path=resolve(folder,name);if(!path.startsWith(folder+sep)){res.writeHead(403);res.end();return}
   const info=await stat(path);if(!info.isFile())throw Error('Not a file');

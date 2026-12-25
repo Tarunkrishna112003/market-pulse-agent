@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - 'github-pages/**'
+      - 'scripts/build-mobile.mjs'
       - 'lib/testing-results.mjs'
       - 'scripts/testing-results.mjs'
       - 'lib/daily-report.mjs'
@@ -116,6 +117,8 @@ jobs:
           path: daily-reports/
           if-no-files-found: ignore
           retention-days: 90
+      - name: Build mobile summaries and stock histories
+        run: node --max-old-space-size=6144 scripts/build-mobile.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

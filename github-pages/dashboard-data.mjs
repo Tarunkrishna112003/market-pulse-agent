@@ -15,6 +15,13 @@ export function movementRows(data,filters){
  const start=new Date(data.report.end+'T00:00:00Z');start.setUTCDate(start.getUTCDate()-filters.lookbackDays+1);const from=start.toISOString().slice(0,10);
  return data.stocks.flatMap(stock=>{
   if(!Number.isFinite(stock.marketCap)||stock.marketCap<filters.minMarketCap||stock.marketCap>filters.maxMarketCap)return [];
+  if(data.version && 'move' in stock){
+   const metric=filters.lookbackDays===data.normal?stock.move:data.metrics?.[stock.id];
+   if(!metric)return [];
+   const [average,sessions]=metric;
+   if(average<filters.minAverage||filters.maxAverage!==null&&average>filters.maxAverage)return [];
+   return [{...stock,average,sessions,change:stock.lastMove}];
+  }
   const days=(stock.history||[]).filter(d=>d[0]>=from&&d[0]<=data.report.end&&Number.isFinite(d[2]));if(!days.length)return [];
   const average=days.reduce((sum,d)=>sum+Math.abs(d[2]),0)/days.length;
   if(average<filters.minAverage||filters.maxAverage!==null&&average>filters.maxAverage)return [];

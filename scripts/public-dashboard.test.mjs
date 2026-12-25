@@ -241,3 +241,31 @@ test('result accuracy counts touched targets and excludes unscored sessions',()=
  const now=new Date('2026-11-27T16:00:00Z');
  assert.deepEqual(stockResultAccuracy(records,{},now),{reached:1,scored:2,percent:50});
 });
+
+test('mobile indexes preserve movement filters and result accuracy without embedding history',async()=>{
+ const {writeFile,mkdir}=await import('node:fs/promises');
+ const {execFileSync}=await import('node:child_process');
+ const {gunzipSync}=await import('node:zlib');
+ await mkdir(join(dir,'predictions'));
+ const source={report:{...report,filters:{lookbackDays:30}},stocks};
+ const saved={symbol:'APP',targetDate:'2026-10-30',generatedAt:'2026-10-30T12:30:00Z',lookback:365,state:'estimated',estimatedPercent:1,returnBasis:'open-to-close',forecastModel:'supervised'};
+ const ledger={records:[saved]};
+ const table={reportId:'fixture',rows:[saved]};
+ for(const [name,value] of Object.entries({data:source,predictions:table,'predictions/365':table,'testing-results':{entries:[]},'prediction-history':ledger})){
+  await writeFile(join(dir,name+'.json'),JSON.stringify(value));
+ }
+ execFileSync(process.execPath,['scripts/build-mobile.mjs',dir]);
+ const summary=JSON.parse(await readFile(join(dir,'summary.json')));
+ const chunk=async key=>JSON.parse(gunzipSync(await readFile(join(dir,'mobile',summary.version,key+'.gz'))));
+ assert.deepEqual((await chunk(0)).stock,stocks[0]);
+ assert.deepEqual((await chunk(0)).ledger,ledger);
+ assert.equal(summary.stocks[0].history,undefined);
+ const full=stockPredictionView('APP',new Map([['APP',saved]]),{entries:[]},ledger);
+ assert.deepEqual(summary.stocks[0].accuracy,stockResultAccuracy(full.resultRecords,stocks[0]));
+ for(const days of [1,2,30]){
+  const filters=parseRanges({days,minCap:0,maxCap:5000});
+  if(days!==30)summary.metrics=await chunk('days-'+days);
+  const values=r=>r.map(s=>[s.symbol,s.average,s.change,s.sessions]);
+  assert.deepEqual(values(movementRows(summary,filters)),values(movementRows(source,filters)));
+ }
+});
