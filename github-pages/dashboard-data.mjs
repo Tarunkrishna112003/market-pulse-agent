@@ -174,7 +174,7 @@ export function stockPredictionView(symbol,forecasts,testing,ledger,now=new Date
  const source=records.find(row=>row.date==='2026-12-21'&&row.record==='Saved forecast');
  if(source&&sessionExpired('2026-12-23',now)){
   const date='2026-12-23';
-  const copy={date,percent:source.percent,record:'5:30 AM PT · Copied from Dec 21',actual:null,error:null,directionCorrect:null};
+  const copy={date,percent:source.percent,record:'5:30 AM PT · Replay',actual:null,error:null,directionCorrect:null};
   const index=history.findIndex(row=>row.date===date);
   if(index>=0)history[index]={...copy,prices:history[index].prices};
   else history.splice(history.filter(row=>row.date>date).length,0,copy);
