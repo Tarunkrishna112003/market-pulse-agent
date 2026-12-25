@@ -170,6 +170,15 @@ export function stockPredictionView(symbol,forecasts,testing,ledger,now=new Date
  for(const row of ledger?.records||[])if(row.symbol===symbol&&row.returnBasis==='open-to-close'&&row.lookback===365)add({date:row.targetDate,percent:row.estimatedPercent,reason:row.reason,actual:row.actualPercent,prices:row.sessionPrices,generatedAt:row.generatedAt,modelVersion:row.modelVersion,afterOpen:row.generatedAfterOpen===true,record:row.reason&&!Number.isFinite(row.estimatedPercent)?'No forecast · '+row.reason:row.generatedAfterOpen?'Published after-open forecast':'Saved forecast'});
  if(savedForecast(forecast))add({date:forecast.targetDate,percent:forecast.estimatedPercent,generatedAt:forecast.generatedAt,modelVersion:forecast.modelVersion,afterOpen:forecast.generatedAfterOpen===true,record:'Saved forecast'});
  const history=morningPredictionRecords(records);
+ // Display the requested copy without turning it into a live model observation.
+ const source=records.find(row=>row.date==='2026-12-21'&&row.record==='Saved forecast');
+ if(source&&sessionExpired('2026-12-23',now)){
+  const date='2026-12-23';
+  const copy={date,percent:source.percent,record:'5:30 AM PT · Copied from Dec 21',actual:null,error:null,directionCorrect:null};
+  const index=history.findIndex(row=>row.date===date);
+  if(index>=0)history[index]={...copy,prices:history[index].prices};
+  else history.splice(history.filter(row=>row.date>date).length,0,copy);
+ }
  const eligible=firstForecastPerSession(records,row=>!row.afterOpen&&!afterOpenForecast(row,row.date));
  const scored=eligible.filter(row=>row.directionCorrect!==null&&sessionExpired(row.date,now));
  const correct=scored.filter(row=>row.directionCorrect).length;
